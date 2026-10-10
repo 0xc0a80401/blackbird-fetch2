@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>S3 Transfer Acceleration is not configured on this bucket</Message><RequestId>891M92GXQBJ4WEAQ</RequestId><HostId>HHrQLbUkDVEBam0y6ibrtgG8t2Lv5JCBOLHGaSLBobbr5wVh+Hicv+pveIDtC/etVR+Wq+YmEVzO8MPIqB98Ljzc1XVxDuQB</HostId></Error>
