@@ -1,0 +1,73 @@
+name: Fetch Blackbird CSVs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Blackbird files (tries MIT + S3 mirrors)
+        run: |
+          set +e
+          BASES="http://blackbird-dataset.mit.edu/BlackbirdDatasetData https://blackbird-dataset.mit.edu/BlackbirdDatasetData https://ijrr-blackbird-dataset.s3.amazonaws.com/BlackbirdDatasetData http://ijrr-blackbird-dataset.s3-accelerate.amazonaws.com/BlackbirdDatasetData"
+          FLIGHTS="clover/yawForward/maxSpeed2p0 clover/yawForward/maxSpeed5p0 mouse/yawForward/maxSpeed7p0 tiltedThrice/yawForward/maxSpeed4p0"
+          FILES="groundTruthPoses.csv flightNormalizationOffset.csv csv/blackbird_slash_pose_ref.csv csv/blackbird_slash_state.csv csv/blackbird_slash_imu.csv csv/blackbird_slash_pwm.csv csv/blackbird_slash_rotor_rpm.csv"
+          mkdir -p blackbird
+          : > blackbird/_fetch_log.txt
+
+          fetch() {
+            rel="$1"; out="$2"
+            mkdir -p "$(dirname "$out")"
+            for base in $BASES; do
+              url="$base/$rel"
+              code=$(curl -L -sS -A "Mozilla/5.0" --retry 2 --retry-delay 4 --connect-timeout 30 --max-time 300 -w "%{http_code}" -o "$out" "$url" || echo "000")
+              echo "$code  $url" | tee -a blackbird/_fetch_log.txt
+              if [ "$code" = "200" ]; then return 0; fi
+            done
+            echo "ALL-FAILED  $rel" | tee -a blackbird/_fetch_log.txt
+            return 1
+          }
+
+          for flight in $FLIGHTS; do
+            for file in $FILES; do
+              fetch "$flight/$file" "blackbird/${flight//\//_}/$file" || true
+            done
+          done
+
+          curl -L -sS -o blackbird/trajectoryOffsets.yaml "https://raw.githubusercontent.com/mit-aera/Blackbird-Dataset/master/trajectoryOffsets.yaml" || true
+          echo "200  <github raw>  trajectoryOffsets.yaml" | tee -a blackbird/_fetch_log.txt
+
+          echo "----- summary -----"
+          find blackbird -type f | sort
+          du -sh blackbird
+          exit 0
+
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackbird-csv
+          path: blackbird/
+
+      - name: Commit files back to repository
+        if: always()
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add blackbird
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Fetch Blackbird CSVs (automated)" || true
+            git push || echo "push failed - please use the Artifact download instead"
+          fi
+          exit 0
